@@ -1,0 +1,8 @@
+app_dir: /opt/secure-file-transfer
+app_user: "{{ ansible_user | default('ubuntu') }}"
+enable_falco: true            # adds `--profile falco` (needs a Linux kernel >= 5.8 with BTF)
+# Secrets: put real values in an ansible-vault encrypted file, e.g.
+#   ansible-vault create group_vars/prod/vault.yml
+postgres_password: "{{ vault_postgres_password | default('change-me') }}"
+grafana_admin_password: "{{ vault_grafana_admin_password | default('change-me') }}"
+firewall_allowed_ports: [22, 80, 443, 3000, 3001]

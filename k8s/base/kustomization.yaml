@@ -1,0 +1,35 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sft
+labels:
+  - pairs: { app.kubernetes.io/part-of: secure-file-transfer }
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - clamav.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: backend-config
+    literals:
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - SCAN_FAIL_CLOSED=false
+      - MAX_UPLOAD_MB=25
+      - CORS_ORIGINS=http://localhost:3000
+# Demo credentials only - in a real cluster replace with SealedSecrets / External Secrets.
+secretGenerator:
+  - name: postgres-credentials
+    literals:
+      - POSTGRES_DB=sft
+      - POSTGRES_USER=sft
+      - POSTGRES_PASSWORD=change-me-in-production
+images:
+  - name: sft-backend
+    newName: ghcr.io/chadenba/sft-backend
+    newTag: latest
+  - name: sft-frontend
+    newName: ghcr.io/chadenba/sft-frontend
+    newTag: latest

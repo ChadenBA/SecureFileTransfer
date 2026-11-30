@@ -1,0 +1,28 @@
+# Apply once into the cluster running Argo CD:  kubectl apply -n argocd -f argocd/application.yaml
+# Argo CD then keeps the cluster in sync with k8s/base on the master branch.
+# CI bumps the image tags in k8s/base/kustomization.yaml, which triggers a rollout.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: secure-file-transfer
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ChadenBA/SecureFileTransfer.git
+    targetRevision: master
+    path: k8s/base
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sft
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

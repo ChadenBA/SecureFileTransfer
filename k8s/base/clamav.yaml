@@ -1,0 +1,48 @@
+# ClamAV keeps a writable root filesystem: freshclam (signature updates) fails to
+# initialise its logger under readOnlyRootFilesystem, which would silently stop
+# virus-definition updates. Exception is scoped in .trivyignore.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamav
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: clamav }
+  template:
+    metadata:
+      labels: { app: clamav }
+    spec:
+      containers:
+        - name: clamav
+          image: clamav/clamav:1.4
+          ports:
+            - containerPort: 3310
+          readinessProbe:
+            tcpSocket: { port: 3310 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          startupProbe:
+            tcpSocket: { port: 3310 }
+            periodSeconds: 10
+            failureThreshold: 60     # signature download can take several minutes
+          resources:
+            requests: { cpu: 100m, memory: 1Gi }
+            limits: { memory: 3Gi }  # clamd briefly doubles memory while reloading signatures
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: db, mountPath: /var/lib/clamav }
+      volumes:
+        - name: db
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamav
+spec:
+  selector: { app: clamav }
+  ports:
+    - port: 3310

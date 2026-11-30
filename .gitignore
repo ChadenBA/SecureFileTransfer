@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+junit.xml
+.venv/
+venv/
+
+# Node / Next.js
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Runtime data (uploaded files, local SQLite)
+backend/data/
+data/
+*.db
+
+# Secrets
+.env
+*.vault-pass

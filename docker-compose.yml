@@ -1,0 +1,169 @@
+# SecureFileTransfer - full local stack
+#   docker compose up -d --build                 # app + scanners + monitoring
+#   docker compose --profile falco up -d         # + Falco runtime detection (Linux host, privileged)
+name: sft
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: sft
+      POSTGRES_USER: sft
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sft-dev-password}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sft -d sft"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  clamav:
+    image: clamav/clamav:1.4
+    volumes: [clamdb:/var/lib/clamav]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+
+  backend:
+    build: ./backend
+    image: sft-backend:local
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://sft:${POSTGRES_PASSWORD:-sft-dev-password}@postgres:5432/sft
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      SCAN_FAIL_CLOSED: ${SCAN_FAIL_CLOSED:-false}
+      MAX_UPLOAD_MB: "25"
+      CORS_ORIGINS: http://localhost:3000
+    volumes: [filedata:/data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      clamav: { condition: service_started }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    labels: { sft.app: "backend" }
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./frontend
+      args: { BACKEND_URL: "http://backend:8000" }
+    image: sft-frontend:local
+    ports: ["3000:3000"]
+    depends_on: [backend]
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    labels: { sft.app: "frontend" }
+    logging: *logging
+
+  # ---------------------------------------------------------------- monitoring
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    restart: unless-stopped
+    logging: *logging
+
+  loki:
+    image: grafana/loki:3.3.2
+    command: -config.file=/etc/loki/loki.yml
+    ports: ["3100:3100"]
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - lokidata:/loki
+    restart: unless-stopped
+    logging: *logging
+
+  vector:
+    image: timberio/vector:0.43.1-debian
+    command: ["--config", "/etc/vector/vector.toml"]
+    volumes:
+      - ./vector/vector.toml:/etc/vector/vector.toml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      LOKI_ENDPOINT: http://loki:3100
+    depends_on: [loki]
+    restart: unless-stopped
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports: ["3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus, loki]
+    restart: unless-stopped
+    logging: *logging
+
+  # ---------------------------------------------------------------- runtime security
+  falco:
+    profiles: [falco]
+    image: falcosecurity/falco:0.39.2
+    privileged: true
+    command:
+      - /usr/bin/falco
+      - -o
+      - engine.kind=modern_ebpf
+      - -o
+      - json_output=true
+      - -o
+      - http_output.enabled=true
+      - -o
+      - http_output.url=http://falcosidekick:2801/
+    volumes:
+      - /var/run/docker.sock:/host/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /etc:/host/etc:ro
+      - ./falco/custom_rules.yaml:/etc/falco/rules.d/sft_rules.yaml:ro
+    depends_on: [falcosidekick]
+    restart: unless-stopped
+    logging: *logging
+
+  falcosidekick:
+    profiles: [falco]
+    image: falcosecurity/falcosidekick:2.30.0
+    ports: ["2801:2801"]
+    environment:
+      LOKI_HOSTPORT: http://loki:3100
+      LOKI_MINIMUMPRIORITY: notice
+      LOKI_EXTRALABELS: source
+      PROMETHEUS_EXTRALABELS: ""
+    depends_on: [loki]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  clamdb:
+  filedata:
+  promdata:
+  lokidata:
+  grafanadata:

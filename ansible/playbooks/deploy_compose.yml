@@ -1,0 +1,67 @@
+# Ships the repository to the host and (re)starts the Docker Compose stack.
+#   ansible-playbook playbooks/deploy_compose.yml
+- name: Deploy SecureFileTransfer with Docker Compose
+  hosts: prod
+  become: true
+  vars:
+    repo_root: "{{ playbook_dir }}/../.."
+  tasks:
+    - name: Create application directory
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        mode: "0750"
+
+    - name: Sync project files
+      ansible.posix.synchronize:
+        src: "{{ repo_root }}/"
+        dest: "{{ app_dir }}/"
+        delete: true
+        rsync_opts:
+          - --exclude=.git
+          - --exclude=node_modules
+          - --exclude=.next
+          - --exclude=backend/data
+          - --exclude=.env
+          - --exclude=__pycache__
+
+    - name: Write environment file with secrets
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/.env"
+        owner: "{{ app_user }}"
+        mode: "0600"
+        content: |
+          POSTGRES_PASSWORD={{ postgres_password }}
+          GRAFANA_ADMIN_PASSWORD={{ grafana_admin_password }}
+          COMPOSE_PROFILES={{ 'falco' if enable_falco | bool else '' }}
+      no_log: true
+
+    - name: Build and start the stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --build --remove-orphans
+        chdir: "{{ app_dir }}"
+      register: compose_up
+      changed_when: "'Started' in compose_up.stderr or 'Recreated' in compose_up.stderr"
+
+    - name: Wait for backend readiness
+      ansible.builtin.uri:
+        url: http://localhost:8000/ready
+        status_code: 200
+      register: ready
+      retries: 30
+      delay: 10
+      until: ready.status == 200
+
+    - name: Wait for frontend
+      ansible.builtin.uri:
+        url: http://localhost:3000/
+        status_code: 200
+      register: front
+      retries: 12
+      delay: 5
+      until: front.status == 200
+
+    - name: Show readiness
+      ansible.builtin.debug:
+        var: ready.json

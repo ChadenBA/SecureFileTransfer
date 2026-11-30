@@ -1,0 +1,6 @@
+misconfigurations:
+  - id: KSV014
+    paths: ["**/clamav.yaml"]
+    statement: >
+      freshclam cannot initialise with a read-only root filesystem (signature updates
+      would stop). Container still drops privilege escalation and uses RuntimeDefault seccomp.

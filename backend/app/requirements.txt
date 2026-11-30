@@ -1,0 +1,8 @@
+fastapi==0.162.5
+starlette==1.7.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+sqlalchemy==2.0.58
+psycopg2-binary==2.9.13
+prometheus-client==0.26.0
+yara-python==4.5.4

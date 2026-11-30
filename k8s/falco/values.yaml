@@ -1,0 +1,22 @@
+# Falco + Falcosidekick on Kubernetes (official Helm chart):
+#   helm repo add falcosecurity https://falcosecurity.github.io/charts
+#   helm upgrade --install falco falcosecurity/falco -n falco --create-namespace \
+#     -f k8s/falco/values.yaml --set-file customRules.sft_rules\\.yaml=falco/custom_rules.yaml
+driver:
+  kind: modern_ebpf
+tty: true
+falco:
+  json_output: true
+  http_output:
+    enabled: true
+    url: http://falco-falcosidekick:2801/
+falcosidekick:
+  enabled: true
+  config:
+    loki:
+      hostport: http://loki.monitoring.svc:3100
+      minimumpriority: notice
+  serviceMonitor:
+    enabled: false   # set true if you run the Prometheus Operator
+  webui:
+    enabled: true

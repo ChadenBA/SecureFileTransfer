@@ -1,0 +1,35 @@
+groups:
+  - name: sft-security
+    rules:
+      - alert: MalwareUploadDetected
+        expr: increase(sft_threats_detected_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Threat detected by {{ $labels.engine }}"
+          description: "{{ $value | humanize }} malicious upload(s) quarantined in the last 5 minutes."
+
+      - alert: FileIntegrityFailure
+        expr: increase(sft_integrity_failures_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Stored file hash mismatch / tampered upload"
+
+      - alert: ScannerDown
+        expr: sft_scanner_up == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Scan engine {{ $labels.engine }} is unavailable"
+
+      - alert: BackendDown
+        expr: up{job="sft-backend"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "SecureFileTransfer backend is not reachable"
+
+      - alert: FalcoCriticalEvent
+        expr: increase(falcosecurity_falcosidekick_falco_events_total{priority_raw=~"critical|alert|emergency"}[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Falco: {{ $labels.rule }}"

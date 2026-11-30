@@ -1,0 +1,38 @@
+# Collect container logs from Docker, parse the backend's JSON audit events,
+# and ship everything to Loki.
+
+[sources.docker]
+type = "docker_logs"
+# Don't ingest our own log pipeline to avoid feedback loops
+include_labels = ["com.docker.compose.project=sft"]
+exclude_containers = ["sft-vector", "sft-loki"]
+
+[transforms.parse]
+type = "remap"
+inputs = ["docker"]
+source = '''
+.service = .label."com.docker.compose.service"
+if .service == null { .service = .container_name }
+parsed, err = parse_json(.message)
+if err == null && is_object(parsed) {
+  . = merge(., object!(parsed))
+}
+if .level == null { .level = "info" }
+.audit = .audit == true
+del(.label)
+'''
+
+[sinks.loki]
+type = "loki"
+inputs = ["parse"]
+endpoint = "${LOKI_ENDPOINT:-http://loki:3100}"
+encoding.codec = "json"
+out_of_order_action = "accept"
+healthcheck.enabled = false
+remove_label_fields = false
+
+[sinks.loki.labels]
+job = "docker"
+service = "{{ service }}"
+level = "{{ level }}"
+audit = "{{ audit }}"

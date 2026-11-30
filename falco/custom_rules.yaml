@@ -1,0 +1,66 @@
+# SecureFileTransfer runtime detection rules (loaded in addition to Falco's default ruleset).
+# Containers are matched by image name, which is the same under Docker Compose
+# (sft-backend:local) and Kubernetes (ghcr.io/<owner>/sft-backend:<tag>).
+
+- macro: sft_backend
+  condition: (container.image.repository endswith sft-backend)
+
+- macro: sft_frontend
+  condition: (container.image.repository endswith sft-frontend)
+
+- macro: sft_container
+  condition: (sft_backend or sft_frontend)
+
+- list: sft_shells
+  items: [bash, sh, zsh, dash, ash, ksh]
+
+- list: sft_recon_tools
+  items: [nc, ncat, netcat, nmap, socat, curl, wget, tcpdump]
+
+- rule: SFT Shell Spawned in App Container
+  desc: An interactive or scripted shell started inside the file-transfer containers (possible RCE / kubectl exec).
+  condition: spawned_process and sft_container and proc.name in (sft_shells)
+  output: >
+    Shell spawned in SFT container (user=%user.name container=%container.name image=%container.image.repository
+    shell=%proc.name parent=%proc.pname cmdline=%proc.cmdline)
+  priority: CRITICAL
+  tags: [sft, container, shell, mitre_execution, T1059]
+
+- rule: SFT Network Tool Executed
+  desc: Recon / exfiltration tooling executed inside the file-transfer containers.
+  condition: spawned_process and sft_container and proc.name in (sft_recon_tools)
+  output: >
+    Network tool executed in SFT container (user=%user.name container=%container.name cmdline=%proc.cmdline)
+  priority: CRITICAL
+  tags: [sft, container, network, mitre_command_and_control, T1105]
+
+- rule: SFT Uploaded File Executed
+  desc: A process was executed from the upload or quarantine directory (dropped payload executed).
+  condition: spawned_process and sft_backend and (proc.exepath startswith /data/ or proc.exe startswith /data/)
+  output: >
+    Uploaded file executed (container=%container.name exe=%proc.exepath cmdline=%proc.cmdline user=%user.name)
+  priority: CRITICAL
+  tags: [sft, container, execution, T1204]
+
+- rule: SFT Write Outside Data Directory
+  desc: The backend should only write to /data and /tmp; anything else indicates tampering.
+  condition: >
+    open_write and sft_backend
+    and not fd.name startswith /data/
+    and not fd.name startswith /tmp/
+    and not fd.name startswith /dev/
+    and not fd.name startswith /proc/
+  output: >
+    Unexpected write by SFT backend (file=%fd.name proc=%proc.cmdline container=%container.name)
+  priority: ERROR
+  tags: [sft, container, filesystem, T1565]
+
+- rule: SFT Sensitive File Read
+  desc: The app containers read credentials files they never need.
+  condition: >
+    open_read and sft_container
+    and fd.name in (/etc/shadow, /etc/sudoers, /root/.ssh/id_rsa, /root/.bash_history)
+  output: >
+    Sensitive file read in SFT container (file=%fd.name proc=%proc.cmdline container=%container.name)
+  priority: WARNING
+  tags: [sft, container, credential_access, T1003]
