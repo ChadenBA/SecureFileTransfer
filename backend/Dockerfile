@@ -1,11 +1,11 @@
 # ---- build stage: compile wheels (yara-python, psycopg2) ----
-FROM python:3.11-slim AS build
+FROM python:3.15-slim AS build
 WORKDIR /build
 COPY app/requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ---- runtime stage ----
-FROM python:3.11-slim
+FROM python:3.15-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     STORAGE_DIR=/data/files QUARANTINE_DIR=/data/quarantine \
     YARA_RULES_DIR=/app/rules/yara BAD_HASHES_FILE=/app/rules/bad_hashes.txt \
